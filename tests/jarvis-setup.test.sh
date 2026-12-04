@@ -203,11 +203,15 @@ test_status_hints_where_cmux_workers_open() {
   out=$(outside JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
   printf '%s\n' "$out" | grep -q "start Jarvis with '$ROOT/bin/jarvis-launch' inside" || fail "with no shortcut the hint must name jarvis-launch: $out"
   out=$(outside CMUX_WORKSPACE_ID=ws-test JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
-  printf '%s\n' "$out" | grep -q 'workers open as tabs' && fail "inside cmux there must be no hint: $out"
+  printf '%s\n' "$out" | grep -q 'tabs in the cmux app' && fail "inside cmux there must be no hint: $out"
+  out=$(outside TMUX=/tmp/tmux-test,1,0 CMUX_WORKSPACE_ID=ws-test JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
+  [ "$(printf '%s\n' "$out" | grep -c '^info: Jarvis is running inside tmux, so workers open as separate tabs in the cmux app')" = 1 ] \
+    || fail "tmux inside a cmux tab must print one tmux hint: $out"
+  printf '%s\n' "$out" | grep -q 'inside a cmux tab' && fail "inside tmux the hint must not say to start Jarvis in a cmux tab: $out"
   echo tmux > "$h/config/backend"
   out=$(outside JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
-  printf '%s\n' "$out" | grep -q 'workers open as tabs' && fail "a non-cmux backend must have no hint: $out"
-  pass "jarvis-setup: status says where cmux workers open, once, only when Jarvis is outside cmux"
+  printf '%s\n' "$out" | grep -q 'tabs in the cmux app' && fail "a non-cmux backend must have no hint: $out"
+  pass "jarvis-setup: status says where cmux workers open, once, only when Jarvis is outside cmux, naming tmux when nested"
 }
 
 # The manager's name: default JarvisAIGeorge (detect says nothing), a set name is

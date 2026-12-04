@@ -171,12 +171,20 @@ fm_backend_detect() {
 
 # fm_backend_cmux_outside_hint <config-dir> <code-root>: when new workers go to
 # the cmux app but this process is not inside cmux, print one line saying where
-# they open and how to start the manager in a cmux tab instead (the recorded
-# launch shortcut name from <config-dir>/shortcut, else bin/jarvis-launch).
-# Prints nothing otherwise; callers check the backend is cmux first.
+# they open. Inside tmux or herdr (possibly nested in a cmux tab) it names that
+# multiplexer; in a plain terminal it says how to start the manager in a cmux
+# tab instead (the recorded launch shortcut name from <config-dir>/shortcut,
+# else bin/jarvis-launch). Prints nothing inside cmux; callers check the
+# backend is cmux first.
 fm_backend_cmux_outside_hint() {
   local config_dir=$1 root=$2 launch=
-  fm_backend_detect >/dev/null 2>&1 && [ "$FM_BACKEND_DETECTED" = cmux ] && return 0
+  fm_backend_detect >/dev/null 2>&1 || :
+  case "$FM_BACKEND_DETECTED" in
+    cmux) return 0 ;;
+    tmux|herdr)
+      echo "info: Jarvis is running inside $FM_BACKEND_DETECTED, so workers open as separate tabs in the cmux app, not in this $FM_BACKEND_DETECTED session"
+      return 0 ;;
+  esac
   [ -f "$config_dir/shortcut" ] && read -r launch _ < "$config_dir/shortcut"
   [ -n "$launch" ] && [ "$launch" != none ] || launch="$root/bin/jarvis-launch"
   echo "info: workers open as tabs in the cmux app, not in this terminal; to see them beside Jarvis, start Jarvis with '$launch' inside a cmux tab"
