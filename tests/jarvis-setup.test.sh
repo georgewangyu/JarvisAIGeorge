@@ -227,16 +227,19 @@ make_cmux_bundle() {  # <app-dir> <reply>
 
 # The cmux app installed with its CLI off PATH (the real case: a shell started
 # outside cmux) must not be reported as a missing app: setup finds the bundled
-# CLI in /Applications or ~/Applications, pings with it, and prints the PATH fix.
+# CLI, pings with it, and notes (info only) how to put it on PATH.
 test_cmux_cli_in_app_bundle() {
   local h="$TMP_ROOT/cmuxapp" c="$TMP_ROOT/cmuxapp-claude" fake="$TMP_ROOT/cmuxapp-home"
   local sys="$TMP_ROOT/cmuxapp-sys" link="$fake/.local/bin" bin="$TMP_ROOT/cmuxapp-bin"
-  local nopath="" d out cli
+  local nopath="" nolink="" d out cli
   mkdir -p "$h" "$c" "$fake" "$link" "$bin"
   run "$h" "$c" backend cmux >/dev/null
   # PATH without any real cmux (this machine may link one into ~/.local/bin).
   local IFS=:
   for d in $PATH; do [ -x "$d/cmux" ] || nopath="${nopath:+$nopath:}$d"; done
+  for d in $PATH; do
+    case "$d" in /opt/homebrew/bin|/usr/local/bin) ;; *) [ -x "$d/cmux" ] || nolink="${nolink:+$nolink:}$d" ;; esac
+  done
   unset IFS
   nopath="$link:$nopath"
   srun() { PATH="$nopath" HOME="$fake" FM_BACKEND_CMUX_BUNDLE_BIN="$sys/cmux.app/Contents/Resources/bin/cmux" run "$h" "$c" "$@"; }
@@ -251,17 +254,19 @@ test_cmux_cli_in_app_bundle() {
   cli="$sys/cmux.app/Contents/Resources/bin/cmux"
   out=$(srun status)
   printf '%s\n' "$out" | grep -q 'MISSING cmux app' && fail "an installed app must not be reported missing: $out"
-  printf '%s\n' "$out" | grep -qF "JARVIS_SETUP: MISSING cmux command on PATH (the app is installed; its CLI is $cli). Fix after approval: ln -s '$cli' '$link/cmux'" \
-    || fail "an app off PATH must say so with the exact link fix: $out"
+  printf '%s\n' "$out" | grep -qF "info: cmux is not on PATH; setup uses the app's bundled CLI at $cli. To put it on PATH, ln -s '$cli' '$link/cmux'" \
+    || fail "an app off PATH must say so with the exact link command: $out"
+  printf '%s\n' "$out" | grep -q '^JARVIS_SETUP: MISSING cmux' && fail "an app off PATH must not ask for a fix: $out"
   printf '%s\n' "$out" | grep -qx 'ok: cmux socket' || fail "the socket must be pinged with the bundled CLI: $out"
   out=$(srun cmux-check) || fail "cmux-check must pass through the bundled CLI: $out"
-  printf '%s\n' "$out" | grep -q 'MISSING cmux command on PATH' || fail "cmux-check must name the PATH gap: $out"
+  printf '%s\n' "$out" | grep -q '^info: cmux is not on PATH' || fail "cmux-check must note the PATH gap: $out"
+  out=$(PATH="$nolink" HOME="$TMP_ROOT/cmuxapp-nolink" FM_BACKEND_CMUX_BUNDLE_BIN="$cli" run "$h" "$c" status)
+  printf '%s\n' "$out" | grep -qF "link it into a writable PATH directory: ln -s '$cli' <dir>/cmux" \
+    || fail "no writable PATH directory must give the generic link hint: $out"
+  printf '%s\n' "$out" | grep -q sudo && fail "the PATH note must never suggest sudo: $out"
 
-  rm -rf "$sys"
-  make_cmux_bundle "$fake/Applications" 'Socket not found at /tmp/cmux.sock'
-  cli="$fake/Applications/cmux.app/Contents/Resources/bin/cmux"
+  make_cmux_bundle "$sys" 'Socket not found at /tmp/cmux.sock'
   out=$(srun status)
-  printf '%s\n' "$out" | grep -qF "its CLI is $cli)" || fail "the home Applications folder must be searched too: $out"
   printf '%s\n' "$out" | grep -q '^JARVIS_SETUP: MISSING cmux socket access (down)' \
     || fail "socket states must still come through the bundled CLI: $out"
   srun cmux-check >/dev/null && fail "cmux-check must fail on a down socket"
@@ -271,7 +276,7 @@ test_cmux_cli_in_app_bundle() {
   out=$(PATH="$bin:$nopath" HOME="$fake" run "$h" "$c" status)
   printf '%s\n' "$out" | grep -q 'not on PATH' && fail "cmux on PATH must not print the PATH gap: $out"
   printf '%s\n' "$out" | grep -qx 'ok: cmux socket' || fail "cmux on PATH must still be used: $out"
-  pass "jarvis-setup: cmux status tells a missing app, an app off PATH (with the link fix) and socket states apart"
+  pass "jarvis-setup: cmux status tells a missing app, an app off PATH (info only) and socket states apart"
 }
 
 test_backend_choice

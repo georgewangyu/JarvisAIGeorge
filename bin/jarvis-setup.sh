@@ -293,12 +293,8 @@ missing_tools() {
 # app's optional "install CLI" action, so an installed app can lack `cmux` on
 # PATH. FM_BACKEND_CMUX_BUNDLE_BIN is the backend's own bundle-path override.
 cmux_bundle_cli() {  # prints the bundled CLI path, or fails when no app is installed
-  local b
-  for b in "${FM_BACKEND_CMUX_BUNDLE_BIN:-/Applications/cmux.app/Contents/Resources/bin/cmux}" \
-    "$HOME/Applications/cmux.app/Contents/Resources/bin/cmux"; do
-    [ -x "$b" ] && { printf '%s' "$b"; return 0; }
-  done
-  return 1
+  local b="${FM_BACKEND_CMUX_BUNDLE_BIN:-/Applications/cmux.app/Contents/Resources/bin/cmux}"
+  [ -x "$b" ] && printf '%s' "$b"
 }
 
 cmux_cli() {  # prints the cmux CLI to run: PATH first, then the app bundle
@@ -306,19 +302,6 @@ cmux_cli() {  # prints the cmux CLI to run: PATH first, then the app bundle
 }
 
 cmux_on_path() { command -v cmux >/dev/null 2>&1; }
-
-# The exact one-line fix for an installed app whose CLI is not on PATH: link it
-# into a stable PATH directory the user can write (never a per-session one such
-# as cmux's own shim directory), else /usr/local/bin, the default macOS PATH
-# entry cmux's installer uses, with sudo.
-cmux_path_fix() {
-  local cli d
-  cli=$(cmux_bundle_cli) || return 1
-  for d in "$HOME/.local/bin" "$HOME/bin" /opt/homebrew/bin /usr/local/bin; do
-    case ":$PATH:" in *":$d:"*) [ -w "$d" ] && { printf "ln -s '%s' '%s/cmux'" "$cli" "$d"; return 0; } ;; esac
-  done
-  printf "sudo ln -s '%s' /usr/local/bin/cmux" "$cli"
-}
 
 cmux_state() {  # ok|denied|unauth|down|error|absent
   local cli out
@@ -677,8 +660,17 @@ cmd_shortcut() {
   esac
 }
 
+# Informational only: the fleet runs the bundled CLI, so nothing needs `cmux` on
+# PATH. The link suggestion names a stable PATH directory the user can write,
+# never a per-session one such as cmux's own shim directory.
 cmux_path_note() {
-  echo "JARVIS_SETUP: MISSING cmux command on PATH (the app is installed; its CLI is $(cmux_bundle_cli)). Fix after approval: $(cmux_path_fix) (help: $DOC#cmux)"
+  local cli d link
+  cli=$(cmux_bundle_cli)
+  link="link it into a writable PATH directory: ln -s '$cli' <dir>/cmux"
+  for d in "$HOME/.local/bin" "$HOME/bin" /opt/homebrew/bin /usr/local/bin; do
+    case ":$PATH:" in *":$d:"*) [ -w "$d" ] && { link="ln -s '$cli' '$d/cmux'"; break; } ;; esac
+  done
+  echo "info: cmux is not on PATH; setup uses the app's bundled CLI at $cli. To put it on PATH, $link (help: $DOC#cmux)"
 }
 
 cmd_cmux_check() {

@@ -242,8 +242,8 @@ The fleet needs its toolchain before the first dispatch. Jarvis lists each tool 
 
 Symptom: `MISSING cmux app`. Install with `brew install --cask cmux` (or from the cmux site), open it once, and start `claude` in a cmux tab.
 
-Symptom: `MISSING cmux command on PATH`. The app is installed, but its CLI (inside the app at `Contents/Resources/bin/cmux`) is not on the PATH of a shell started outside cmux.
-Setup still finds and uses the bundled CLI, and the line prints the one `ln -s` command that puts it on PATH.
+Note: `info: cmux is not on PATH`. The app is installed, but its CLI (inside the app at `Contents/Resources/bin/cmux`) is not on the PATH of a shell started outside cmux.
+Nothing to fix: setup and the backend use the bundled CLI. The line names its path and the `ln -s` command that puts it on PATH, if you want it there.
 
 ### cmux socket mode
 
