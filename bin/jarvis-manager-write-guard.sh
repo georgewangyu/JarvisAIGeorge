@@ -21,19 +21,20 @@
 # or drop words. An empty file disables the guard.
 # Off for one session: JARVIS_MANAGER_WRITE_GUARD=off.
 #
-# Allowlist: config/manager-write-allow under FM_HOME or this repo, absent by
-# default. One rule per line, # comments: `<tool name> <field>=<value>`, for
-# example `mcp__srv__send_message channel_id=C123`. A write the list would deny
-# passes only when tool_name equals a rule's tool name exactly and the
-# top-level tool_input field of that name is a string equal to the value
-# exactly (the value runs to the end of the line, trailing spaces trimmed).
-# A value in another field, in a nested object, or at the top level of the
-# hook JSON never matches. A malformed rule, an empty value, or no jq allows
-# nothing, so the guard fails closed.
+# Self-DM exception: config/manager-write-allow under FM_HOME or this repo,
+# absent by default. Its first rule line (# comments and blank lines skipped,
+# later lines ignored) is `<tool name> channel_id=<id>`, for example
+# `mcp__srv__send_message channel_id=U123`. A write the list would deny passes
+# only when tool_name equals the tool name exactly, the top-level tool_input
+# channel_id is a string equal to the id exactly, and tool_input holds no field
+# beyond channel_id, message, thread_ts and unfurl_app_links (so a draft_id,
+# which deletes a draft, is denied). An id in another field, in a nested
+# object, or at the top level of the hook JSON never matches. A malformed
+# rule, an empty id, or no jq allows nothing, so the guard fails closed.
 #
 # Output: on a write, a PreToolUse deny decision with the reason; otherwise
 # nothing (exit 0, the normal permission flow continues). No dependencies
-# beyond bash, grep, sed and tr; the allowlist alone also needs jq.
+# beyond bash, grep, sed and tr; the self-DM exception alone also needs jq.
 
 set -u
 
@@ -89,30 +90,20 @@ for t in $tokens; do
 done
 [ -z "$hit" ] && exit 0
 
-# True when an allowlist rule names this exact tool and an exact top-level
-# tool_input string value. Parsed with jq so no other part of the JSON counts.
+# True when the rule names this exact tool and the call posts only to the
+# rule's channel id. Parsed with jq so no other part of the JSON counts.
 allowed() {
   [ -f "$allow_file" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
-  local rule_tool rule_pair field value
-  while read -r rule_tool rule_pair; do
-    case "$rule_pair" in
-      *=*) ;;
-      *) continue ;;
-    esac
-    field=${rule_pair%%=*}
-    value=${rule_pair#*=}
-    case "$field" in
-      '' | *[!A-Za-z0-9_]*) continue ;;
-    esac
-    [ -n "$value" ] || continue
-    printf '%s' "$input" | jq -e --arg tool "$rule_tool" --arg field "$field" --arg value "$value" '
-      .tool_name == $tool
-      and (.tool_input | type) == "object"
-      and (.tool_input[$field] | type) == "string"
-      and .tool_input[$field] == $value' >/dev/null 2>&1 && return 0
-  done < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$allow_file" | grep -v '^[[:space:]]*$' || true)
-  return 1
+  local rule_tool='' rule_pair='' rest='' channel
+  read -r rule_tool rule_pair rest < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$allow_file" | grep -v '^[[:space:]]*$' | head -1)
+  channel=${rule_pair#channel_id=}
+  [ -n "$rule_tool" ] && [ -z "$rest" ] && [ "$channel" != "$rule_pair" ] && [ -n "$channel" ] || return 1
+  printf '%s' "$input" | jq -e --arg tool "$rule_tool" --arg channel "$channel" '
+    .tool_name == $tool
+    and (.tool_input | type) == "object"
+    and .tool_input.channel_id == $channel
+    and (.tool_input | keys - ["channel_id", "message", "thread_ts", "unfurl_app_links"] | length) == 0' >/dev/null 2>&1
 }
 allowed && exit 0
 

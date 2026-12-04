@@ -281,12 +281,15 @@ The flag is per home and is not inherited by secondmate homes, because stow cade
 Only the file's presence is read, so its contents are ignored; remove it to return to the default contract on the next pass.
 The skill text owns the marker spelling, the tick order, and the reinforcement rule.
 
-## Manager write allowlist (config/manager-write-allow)
+## Manager self-DM exception (config/manager-write-allow)
 
-`config/manager-write-allow` is an optional local, gitignored list of the MCP writes the Jarvis manager may make itself, which the manager write guard would otherwise refuse.
-Each rule is one line, `<tool name> <field>=<value>`, and lets a call through only when its tool name and one top-level `tool_input` string field both match exactly, such as a chat tool posting to one channel id.
-Without the file the guard behaves exactly as before, and a malformed rule, an empty value, or a missing `jq` allows nothing.
-Keep rules to targets the captain approved, such as their own self-DM; every other write still goes to a worker.
+`config/manager-write-allow` is an optional local, gitignored file that lets the Jarvis manager post to the captain's own Slack self-DM, which the manager write guard would otherwise refuse.
+Write it by hand with one rule line, `<send tool name> channel_id=<your Slack user id>`, such as `mcp__claude_ai_Slack__slack_send_message channel_id=U0123456789`.
+Only the first rule line counts, after `#` comments and blank lines are skipped.
+A call passes only when its tool name and its top-level `tool_input.channel_id` both match exactly and it sets no field beyond `channel_id`, `message`, `thread_ts` and `unfurl_app_links`.
+A call that also sets `draft_id`, or any other field, is still refused, so an allowed post never deletes a draft.
+Without the file the guard behaves exactly as before, and a malformed rule, an empty id, or a missing `jq` allows nothing.
+Every other write still goes to a worker.
 `bin/jarvis-manager-write-guard.sh`'s header owns the exact rule syntax and matching.
 
 ## Secondmate routes (data/secondmates.md)

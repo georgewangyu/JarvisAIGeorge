@@ -118,7 +118,7 @@ An update never breaks a session that is already running:
 
 In the home, the manager runs a PreToolUse hook (`bin/jarvis-manager-write-guard.sh`) that blocks MCP tools whose name or action looks like a write (create, update, delete, send, post, comment, deploy, publish, merge, resolve, write, edit, remove) and tells Jarvis to dispatch a worker.
 Reads and searches pass. Edit `config/manager-write-words` (one word per line) to change the list; an empty file turns the guard off.
-To let one exact write through, such as posts to your own Slack self-DM, add a rule to `config/manager-write-allow` ([`docs/configuration.md`](configuration.md#manager-write-allowlist-configmanager-write-allow)).
+To let the manager post to your own Slack self-DM, write the one rule in `config/manager-write-allow` ([`docs/configuration.md`](configuration.md#manager-self-dm-exception-configmanager-write-allow)).
 Workers do not run it.
 
 ## Using Codex

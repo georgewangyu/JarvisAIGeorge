@@ -2,8 +2,8 @@
 # tests/jarvis-manager-write-guard.test.sh - unit tests for the Jarvis manager
 # write guard (bin/jarvis-manager-write-guard.sh): MCP writes are denied, reads
 # and non-MCP tools pass, the word list is editable, the guard can be off, the
-# allowlist lets only an exact tool and top-level field value through, and the
-# tracked Codex hook entry wires it for the Codex manager session.
+# self-DM rule lets only an exact tool posting to an exact channel_id through,
+# and the tracked Codex hook entry wires it for the Codex manager session.
 set -u
 
 # shellcheck source=tests/lib.sh
@@ -94,9 +94,9 @@ test_allowlist_denies_near_misses() {
 {"tool_name":"$SEND","tool_input":{"channel_id":"C0OTHER","message":"hi"}}
 {"tool_name":"mcp__chat__post_message","tool_input":{"channel_id":"$SELF","message":"hi"}}
 {"tool_name":"mcp__chat2__send_message","tool_input":{"channel_id":"$SELF"}}
-{"tool_name":"$SEND","tool_input":{"message":"channel_id=$SELF","to":"C0OTHER"}}
+{"tool_name":"$SEND","tool_input":{"message":"channel_id=$SELF"}}
 {"tool_name":"$SEND","tool_input":{"message":"\"channel_id\":\"$SELF\"","channel_id":"C0OTHER"}}
-{"tool_name":"$SEND","tool_input":{"meta":{"channel_id":"$SELF"},"channel_id":"C0OTHER"}}
+{"tool_name":"$SEND","tool_input":{"message":{"channel_id":"$SELF"},"channel_id":"C0OTHER"}}
 {"tool_name":"$SEND","tool_input":{"thread_ts":"$SELF","channel_id":"C0OTHER"}}
 {"tool_name":"$SEND","tool_input":{"channel_id":["$SELF"]}}
 {"tool_name":"$SEND","tool_input":{"channel_id":"$SELF ","message":"hi"}}
@@ -106,16 +106,52 @@ EOF2
   pass "write guard: other channels, other tools, nested, other-field and duplicate values stay denied"
 }
 
+test_allowlist_denies_extra_fields() {
+  command -v jq >/dev/null 2>&1 || { pass "write guard: allowlist extra fields (skipped, no jq)"; return; }
+  local h out case_json
+  h=$(allow_home allow)
+  while IFS= read -r case_json; do
+    out=$(guard "$h" "$case_json")
+    denies "$out" || fail "a self-DM send with an extra field must stay denied: $case_json got '$out'"
+  done <<EOF2
+{"tool_name":"$SEND","tool_input":{"channel_id":"$SELF","message":"hi","draft_id":"Dr0OUTBOX"}}
+{"tool_name":"$SEND","tool_input":{"channel_id":"$SELF","message":"hi","draft_id":""}}
+{"tool_name":"$SEND","tool_input":{"channel_id":"$SELF","message":"hi","reply_broadcast":true}}
+EOF2
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\",\"message\":\"hi\",\"unfurl_app_links\":false}}")
+  [ -z "$out" ] || fail "unfurl_app_links is a permitted field: got '$out'"
+  pass "write guard: a self-DM send carrying draft_id or any other extra field stays denied"
+}
+
 test_allowlist_malformed_rules_ignored() {
   command -v jq >/dev/null 2>&1 || { pass "write guard: malformed allowlist (skipped, no jq)"; return; }
-  local h="$TMP_ROOT/malformed" out
+  local h="$TMP_ROOT/malformed" out rule
   mkdir -p "$h/config"
-  printf '%s\n%s channel_id\n%s =%s\n%s channel_id=\n' "$SEND" "$SEND" "$SEND" "$SELF" "$SEND" > "$h/config/manager-write-allow"
-  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\"}}")
-  denies "$out" || fail "a malformed rule must allow nothing: got '$out'"
+  for rule in "$SEND" "$SEND channel_id" "$SEND =$SELF" "$SEND channel_id=" "$SEND thread_ts=$SELF" \
+    "$SEND channel_id=$SELF extra" "channel_id=$SELF"; do
+    printf '%s\n' "$rule" > "$h/config/manager-write-allow"
+    out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\"}}")
+    denies "$out" || fail "malformed rule '$rule' must allow nothing: got '$out'"
+  done
+  printf '%s channel_id=\n' "$SEND" > "$h/config/manager-write-allow"
   out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"\"}}")
-  denies "$out" || fail "an empty rule value must not match an empty field: got '$out'"
-  pass "write guard: malformed allowlist rules allow nothing"
+  denies "$out" || fail "an empty rule id must not match an empty channel_id: got '$out'"
+  pass "write guard: malformed rules and an empty id allow nothing"
+}
+
+test_allowlist_first_rule_only() {
+  command -v jq >/dev/null 2>&1 || { pass "write guard: first rule only (skipped, no jq)"; return; }
+  local h="$TMP_ROOT/tworules" out
+  mkdir -p "$h/config"
+  printf '# self-DM\n\n%s channel_id=%s\n%s channel_id=C0OTHER\n' "$SEND" "$SELF" "$SEND" > "$h/config/manager-write-allow"
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\"}}")
+  [ -z "$out" ] || fail "the first rule must allow its channel: got '$out'"
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"C0OTHER\"}}")
+  denies "$out" || fail "a second rule line must be ignored: got '$out'"
+  printf '%s channel_id\n%s channel_id=%s\n' "$SEND" "$SEND" "$SELF" > "$h/config/manager-write-allow"
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\"}}")
+  denies "$out" || fail "a malformed first rule must not fall through to the next line: got '$out'"
+  pass "write guard: only the first rule line counts"
 }
 
 test_allowlist_without_jq_denies() {
@@ -158,7 +194,9 @@ test_reads_allowed
 test_word_list_editable
 test_allowlist_exact_match
 test_allowlist_denies_near_misses
+test_allowlist_denies_extra_fields
 test_allowlist_malformed_rules_ignored
+test_allowlist_first_rule_only
 test_allowlist_without_jq_denies
 test_no_allowlist_unchanged
 test_codex_hook_entry
