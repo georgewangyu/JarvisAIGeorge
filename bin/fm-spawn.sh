@@ -4923,6 +4923,7 @@ SPAWN_META_LOCK_HELD=0
 SPAWN_DELIVERY=
 [ -z "$MODE" ] || SPAWN_DELIVERY=" mode=$MODE yolo=$YOLO"
 echo "spawned $ID harness=$HARNESS kind=$KIND$SPAWN_DELIVERY window=$META_WINDOW worktree=$WT"
+[ "$BACKEND" != cmux ] || fm_backend_cmux_outside_hint "$CONFIG" "$(dirname "$SCRIPT_DIR")" || true
 # Readiness diagnostic, never a gate: a Codex worker whose installed skills
 # catalog overflowed its context budget starts fine but cannot see every skill
 # (bin/fm-skill-catalog-check.sh; docs/jarvis-plugins.md "Skill listing budget").

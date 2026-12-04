@@ -169,6 +169,19 @@ fm_backend_detect() {
   return 1
 }
 
+# fm_backend_cmux_outside_hint <config-dir> <code-root>: when new workers go to
+# the cmux app but this process is not inside cmux, print one line saying where
+# they open and how to start the manager in a cmux tab instead (the recorded
+# launch shortcut name from <config-dir>/shortcut, else bin/jarvis-launch).
+# Prints nothing otherwise; callers check the backend is cmux first.
+fm_backend_cmux_outside_hint() {
+  local config_dir=$1 root=$2 launch=
+  fm_backend_detect >/dev/null 2>&1 && [ "$FM_BACKEND_DETECTED" = cmux ] && return 0
+  [ -f "$config_dir/shortcut" ] && read -r launch _ < "$config_dir/shortcut"
+  [ -n "$launch" ] && [ "$launch" != none ] || launch="$root/bin/jarvis-launch"
+  echo "info: workers open as tabs in the cmux app, not in this terminal; to see them beside Jarvis, start Jarvis with '$launch' inside a cmux tab"
+}
+
 # fm_backend_detect_cmux_fallback: the two macOS-only cmux fallback signals
 # (see fm_backend_detect's header comment). Sets FM_BACKEND_DETECT_SIGNAL to
 # bundle-id or ancestry on success. Cheap-first: the bundle-id check is a pure
