@@ -289,10 +289,41 @@ missing_tools() {
     | sort -u | tr '\n' ' ' | sed 's/ $//'
 }
 
+# The cmux CLI ships inside the app bundle and reaches PATH only through the
+# app's optional "install CLI" action, so an installed app can lack `cmux` on
+# PATH. FM_BACKEND_CMUX_BUNDLE_BIN is the backend's own bundle-path override.
+cmux_bundle_cli() {  # prints the bundled CLI path, or fails when no app is installed
+  local b
+  for b in "${FM_BACKEND_CMUX_BUNDLE_BIN:-/Applications/cmux.app/Contents/Resources/bin/cmux}" \
+    "$HOME/Applications/cmux.app/Contents/Resources/bin/cmux"; do
+    [ -x "$b" ] && { printf '%s' "$b"; return 0; }
+  done
+  return 1
+}
+
+cmux_cli() {  # prints the cmux CLI to run: PATH first, then the app bundle
+  command -v cmux 2>/dev/null || cmux_bundle_cli
+}
+
+cmux_on_path() { command -v cmux >/dev/null 2>&1; }
+
+# The exact one-line fix for an installed app whose CLI is not on PATH: link it
+# into a stable PATH directory the user can write (never a per-session one such
+# as cmux's own shim directory), else /usr/local/bin, the default macOS PATH
+# entry cmux's installer uses, with sudo.
+cmux_path_fix() {
+  local cli d
+  cli=$(cmux_bundle_cli) || return 1
+  for d in "$HOME/.local/bin" "$HOME/bin" /opt/homebrew/bin /usr/local/bin; do
+    case ":$PATH:" in *":$d:"*) [ -w "$d" ] && { printf "ln -s '%s' '%s/cmux'" "$cli" "$d"; return 0; } ;; esac
+  done
+  printf "sudo ln -s '%s' /usr/local/bin/cmux" "$cli"
+}
+
 cmux_state() {  # ok|denied|unauth|down|error|absent
-  command -v cmux >/dev/null 2>&1 || { printf absent; return; }
-  local out
-  out=$(cmux ping 2>&1 </dev/null)
+  local cli out
+  cli=$(cmux_cli) || { printf absent; return; }
+  out=$("$cli" ping 2>&1 </dev/null)
   case "$out" in
     PONG) printf ok ;;
     *'only processes started inside cmux'*) printf denied ;;
@@ -433,6 +464,7 @@ cmd_status() {
   fi
   if [ "$b" = cmux ]; then
     c=$(cmux_state)
+    [ "$c" != absent ] && ! cmux_on_path && cmux_path_note
     case "$c" in
       ok) echo "ok: cmux socket" ;;
       absent) echo "JARVIS_SETUP: MISSING cmux app (fix after approval: brew install --cask cmux; help: $DOC#cmux)" ;;
@@ -645,9 +677,14 @@ cmd_shortcut() {
   esac
 }
 
+cmux_path_note() {
+  echo "JARVIS_SETUP: MISSING cmux command on PATH (the app is installed; its CLI is $(cmux_bundle_cli)). Fix after approval: $(cmux_path_fix) (help: $DOC#cmux)"
+}
+
 cmd_cmux_check() {
   local c
   c=$(cmux_state)
+  [ "$c" != absent ] && ! cmux_on_path && cmux_path_note
   if [ "$c" = ok ]; then
     echo "ok: cmux socket"
     return 0
