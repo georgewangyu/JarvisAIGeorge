@@ -57,7 +57,7 @@ A `no-mistakes` or `no-mistakes-prod-only` project must have an `origin` remote 
 A `direct-PR` project needs an `origin` remote but skips no-mistakes initialization.
 A `local-only` project may have no remote and skips no-mistakes initialization.
 
-When the captain cannot push to the upstream repository (`gh api repos/<owner>/<repo> --jq .permissions.push` prints `false`), PRs go through the captain's fork.
+When the captain cannot push to the upstream repository of a `no-mistakes` or `no-mistakes-prod-only` project (`gh-axi api /repos/<owner>/<repo> --jq .permissions.push` prints `false`), PRs go through the captain's fork.
 Keep `origin` pointed at upstream, never at the fork, and pass the fork to initialization below; with `origin` set to the fork, `no-mistakes init` refuses.
 `CONTRIBUTING.md`'s fork workflow shows the same layout.
 
