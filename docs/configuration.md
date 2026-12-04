@@ -281,6 +281,14 @@ The flag is per home and is not inherited by secondmate homes, because stow cade
 Only the file's presence is read, so its contents are ignored; remove it to return to the default contract on the next pass.
 The skill text owns the marker spelling, the tick order, and the reinforcement rule.
 
+## Manager write allowlist (config/manager-write-allow)
+
+`config/manager-write-allow` is an optional local, gitignored list of the MCP writes the Jarvis manager may make itself, which the manager write guard would otherwise refuse.
+Each rule is one line, `<tool name> <field>=<value>`, and lets a call through only when its tool name and one top-level `tool_input` string field both match exactly, such as a chat tool posting to one channel id.
+Without the file the guard behaves exactly as before, and a malformed rule, an empty value, or a missing `jq` allows nothing.
+Keep rules to targets the captain approved, such as their own self-DM; every other write still goes to a worker.
+`bin/jarvis-manager-write-guard.sh`'s header owns the exact rule syntax and matching.
+
 ## Secondmate routes (data/secondmates.md)
 
 Persistent secondmate routes live locally in `data/secondmates.md`.

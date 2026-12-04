@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # tests/jarvis-manager-write-guard.test.sh - unit tests for the Jarvis manager
 # write guard (bin/jarvis-manager-write-guard.sh): MCP writes are denied, reads
-# and non-MCP tools pass, the word list is editable, the guard can be off, and
-# the tracked Codex hook entry wires it for the Codex manager session.
+# and non-MCP tools pass, the word list is editable, the guard can be off, the
+# allowlist lets only an exact tool and top-level field value through, and the
+# tracked Codex hook entry wires it for the Codex manager session.
 set -u
 
 # shellcheck source=tests/lib.sh
@@ -61,6 +62,83 @@ test_word_list_editable() {
   pass "write guard: config/manager-write-words replaces the list; empty or off disables"
 }
 
+SEND=mcp__chat__send_message
+SELF=USELF123
+
+allow_home() {  # <name> -> home whose allowlist lets $SEND post to channel_id=$SELF
+  local h="$TMP_ROOT/$1"
+  mkdir -p "$h/config"
+  printf '# self-DM only\n%s channel_id=%s\n' "$SEND" "$SELF" > "$h/config/manager-write-allow"
+  printf '%s' "$h"
+}
+
+test_allowlist_exact_match() {
+  command -v jq >/dev/null 2>&1 || { pass "write guard: allowlist (skipped, no jq)"; return; }
+  local h out
+  h=$(allow_home allow)
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\",\"message\":\"hi\"}}")
+  [ -z "$out" ] || fail "an allowlisted tool and channel must pass: got '$out'"
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\",\"thread_ts\":\"1.2\",\"message\":\"hi\"}}")
+  [ -z "$out" ] || fail "a thread reply in the allowlisted channel must pass: got '$out'"
+  pass "write guard: an allowlisted tool posting to its allowlisted channel passes"
+}
+
+test_allowlist_denies_near_misses() {
+  command -v jq >/dev/null 2>&1 || { pass "write guard: allowlist near misses (skipped, no jq)"; return; }
+  local h out case_json
+  h=$(allow_home allow)
+  while IFS= read -r case_json; do
+    out=$(guard "$h" "$case_json")
+    denies "$out" || fail "must stay denied: $case_json got '$out'"
+  done <<EOF2
+{"tool_name":"$SEND","tool_input":{"channel_id":"C0OTHER","message":"hi"}}
+{"tool_name":"mcp__chat__post_message","tool_input":{"channel_id":"$SELF","message":"hi"}}
+{"tool_name":"mcp__chat2__send_message","tool_input":{"channel_id":"$SELF"}}
+{"tool_name":"$SEND","tool_input":{"message":"channel_id=$SELF","to":"C0OTHER"}}
+{"tool_name":"$SEND","tool_input":{"message":"\"channel_id\":\"$SELF\"","channel_id":"C0OTHER"}}
+{"tool_name":"$SEND","tool_input":{"meta":{"channel_id":"$SELF"},"channel_id":"C0OTHER"}}
+{"tool_name":"$SEND","tool_input":{"thread_ts":"$SELF","channel_id":"C0OTHER"}}
+{"tool_name":"$SEND","tool_input":{"channel_id":["$SELF"]}}
+{"tool_name":"$SEND","tool_input":{"channel_id":"$SELF ","message":"hi"}}
+{"tool_name":"$SEND","channel_id":"$SELF","tool_input":{"channel_id":"C0OTHER"}}
+{"tool_name":"$SEND","tool_input":{"channel_id":"$SELF","channel_id":"C0OTHER"}}
+EOF2
+  pass "write guard: other channels, other tools, nested, other-field and duplicate values stay denied"
+}
+
+test_allowlist_malformed_rules_ignored() {
+  command -v jq >/dev/null 2>&1 || { pass "write guard: malformed allowlist (skipped, no jq)"; return; }
+  local h="$TMP_ROOT/malformed" out
+  mkdir -p "$h/config"
+  printf '%s\n%s channel_id\n%s =%s\n%s channel_id=\n' "$SEND" "$SEND" "$SEND" "$SELF" "$SEND" > "$h/config/manager-write-allow"
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\"}}")
+  denies "$out" || fail "a malformed rule must allow nothing: got '$out'"
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"\"}}")
+  denies "$out" || fail "an empty rule value must not match an empty field: got '$out'"
+  pass "write guard: malformed allowlist rules allow nothing"
+}
+
+test_allowlist_without_jq_denies() {
+  local h nojq="$TMP_ROOT/nojq-bin" out t
+  h=$(allow_home allow)
+  mkdir -p "$nojq"
+  for t in bash cat dirname grep head sed tr; do
+    ln -sf "$(command -v "$t")" "$nojq/$t"
+  done
+  out=$(printf '%s' "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\"}}" \
+    | PATH="$nojq" FM_HOME="$h" "$nojq/bash" "$GUARD")
+  denies "$out" || fail "without jq the allowlist must allow nothing: got '$out'"
+  pass "write guard: without jq the allowlist fails closed"
+}
+
+test_no_allowlist_unchanged() {
+  local h="$TMP_ROOT/default" out
+  [ ! -e "$h/config/manager-write-allow" ] || fail "fixture home must have no allowlist"
+  out=$(guard "$h" "{\"tool_name\":\"$SEND\",\"tool_input\":{\"channel_id\":\"$SELF\"}}")
+  denies "$out" || fail "without an allowlist the send must be denied: got '$out'"
+  pass "write guard: with no allowlist file a self-DM send is still denied"
+}
+
 test_codex_hook_entry() {
   local cmd out
   command -v jq >/dev/null 2>&1 || { pass "write guard: codex hook entry (skipped, no jq)"; return; }
@@ -78,4 +156,9 @@ test_codex_hook_entry() {
 test_writes_denied
 test_reads_allowed
 test_word_list_editable
+test_allowlist_exact_match
+test_allowlist_denies_near_misses
+test_allowlist_malformed_rules_ignored
+test_allowlist_without_jq_denies
+test_no_allowlist_unchanged
 test_codex_hook_entry
