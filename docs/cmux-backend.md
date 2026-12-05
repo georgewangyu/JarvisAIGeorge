@@ -40,6 +40,9 @@ Configure the mode and password through the cmux UI rather than editing `cmux.js
 
 Select cmux with local `config/backend` containing `cmux`, `FM_BACKEND=cmux` for one launch, or an explicit request to Firstmate.
 It can also be runtime auto-detected when Firstmate itself runs inside cmux.
+When cmux is the backend but Firstmate is not detected inside cmux, workers still open as tabs in the cmux app, away from the manager's terminal.
+`bin/jarvis-setup.sh status` and every cmux spawn then print one `info:` line saying so (`fm_backend_cmux_outside_hint` in `bin/fm-backend.sh`).
+Inside tmux or Herdr the line names that multiplexer; in a plain terminal it suggests starting the manager inside a cmux tab with the recorded launch shortcut (`config/shortcut`), else `bin/jarvis-launch`.
 A spawn stops with an actionable setup message when the app, minimum version, `jq`, socket access, or password is unavailable.
 The adapter may launch the app with `open -a cmux` only when the socket is down; it does not relaunch the app for access-denied or authentication errors.
 
