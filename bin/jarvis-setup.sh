@@ -388,6 +388,11 @@ backend_explain() {
     why="no saved choice and no detected terminal, so the default"
   fi
   echo "ok: new workers spawn in: ${effective:-unknown} ($why; a task's own --backend can differ)"
+  if [ "$effective" = cmux ]; then
+    # shellcheck disable=SC1091  # sourced from this script's own directory
+    (FM_HOME="$HOME_DIR" . "$SCRIPT_DIR/fm-backend.sh" >/dev/null 2>&1 \
+      && fm_backend_cmux_outside_hint "$CONFIG" "$ROOT")
+  fi
 }
 
 cmd_status() {

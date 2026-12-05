@@ -185,6 +185,35 @@ test_status_explains_backend() {
   pass "jarvis-setup: status shows the saved backend, the detected terminal and where new workers spawn, separately"
 }
 
+# The user's report: cmux chosen, Jarvis started in a plain terminal, and status
+# said only "terminal detected: none", so the first worker's tab in the cmux app
+# went unnoticed. A stub uname keeps the macOS app-ancestry fallback from
+# detecting a cmux the test itself may run under.
+test_status_hints_where_cmux_workers_open() {
+  local h="$TMP_ROOT/hint" c="$TMP_ROOT/hint-claude" bin="$TMP_ROOT/hint-bin" out
+  mkdir -p "$h/config" "$c" "$bin"
+  printf '#!/bin/sh\necho Linux\n' > "$bin/uname"; chmod +x "$bin/uname"
+  echo cmux > "$h/config/backend"
+  echo "jv $TMP_ROOT" > "$h/config/shortcut"
+  outside() { env -u TMUX -u HERDR_ENV -u CMUX_WORKSPACE_ID -u FM_BACKEND -u __CFBundleIdentifier PATH="$bin:$PATH" "$@"; }
+  out=$(outside JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
+  [ "$(printf '%s\n' "$out" | grep -c '^info: workers open as tabs in the cmux app')" = 1 ] || fail "cmux outside cmux must print one hint: $out"
+  printf '%s\n' "$out" | grep -q "start Jarvis with 'jv' inside a cmux tab" || fail "the hint must name the recorded shortcut: $out"
+  echo none > "$h/config/shortcut"
+  out=$(outside JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
+  printf '%s\n' "$out" | grep -q "start Jarvis with '$ROOT/bin/jarvis-launch' inside" || fail "with no shortcut the hint must name jarvis-launch: $out"
+  out=$(outside CMUX_WORKSPACE_ID=ws-test JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
+  printf '%s\n' "$out" | grep -q 'tabs in the cmux app' && fail "inside cmux there must be no hint: $out"
+  out=$(outside TMUX=/tmp/tmux-test,1,0 CMUX_WORKSPACE_ID=ws-test JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
+  [ "$(printf '%s\n' "$out" | grep -c '^info: Jarvis is running inside tmux, so workers open as separate tabs in the cmux app')" = 1 ] \
+    || fail "tmux inside a cmux tab must print one tmux hint: $out"
+  printf '%s\n' "$out" | grep -q 'inside a cmux tab' && fail "inside tmux the hint must not say to start Jarvis in a cmux tab: $out"
+  echo tmux > "$h/config/backend"
+  out=$(outside JARVIS_HARNESS=claude FM_HOME="$h" CLAUDE_CONFIG_DIR="$c" "$SETUP" status)
+  printf '%s\n' "$out" | grep -q 'tabs in the cmux app' && fail "a non-cmux backend must have no hint: $out"
+  pass "jarvis-setup: status says where cmux workers open, once, only when Jarvis is outside cmux, naming tmux when nested"
+}
+
 # The manager's name: default JarvisAIGeorge (detect says nothing), a set name is
 # printed for the session and used for the cmux manager tab, and detect names the
 # tab at session start under a Codex manager too (stub cmux, no worker spawned).
@@ -228,3 +257,4 @@ test_installed_from_either_marketplace
 test_codex_sessionstart_hook
 test_address_and_shortcut
 test_status_explains_backend
+test_status_hints_where_cmux_workers_open
