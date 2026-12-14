@@ -58,6 +58,8 @@ Codex works too: the same three lines with `codex` in place of `claude`. Trust t
 
 The coding extension also works alone ([GeorgeCodingAgent](https://github.com/georgewangyu/GeorgeCodingAgent)). Plugins per tool, the build and the extension format: [`docs/jarvis-plugins.md`](docs/jarvis-plugins.md).
 
+Vision: [Roles and skills that matter for software engineers going forward](https://github.com/georgewangyu/GeorgeCodingAgent/blob/main/VISION.md).
+
 ## Relationship to FirstMate
 
 FirstMate remains the upstream project: <https://github.com/kunchenguid/firstmate>.
